@@ -1,6 +1,6 @@
 const axios = require("axios");
 
-const BASE_URL = "https://komiku.org";
+const BASE_URL = "https://komiku.org/";
 const PLACEHOLDER_IMAGE_RE = /\/asset\/img\/lazy\.jpg/i;
 
 const requestHeaders = {
@@ -65,11 +65,19 @@ function getSrcsetUrl(srcset) {
 function getImageUrl($, imgElement) {
   if (!imgElement || !imgElement.length) return null;
 
+  const srcset =
+    imgElement.attr("data-srcset") ||
+    imgElement.attr("data-lazy-srcset") ||
+    imgElement.attr("srcset");
   const src =
     imgElement.attr("data-src") ||
     imgElement.attr("data-lazy-src") ||
     imgElement.attr("data-original") ||
-    getSrcsetUrl(imgElement.attr("data-srcset") || imgElement.attr("srcset")) ||
+    imgElement.attr("data-cfsrc") ||
+    imgElement.attr("data-ezsrc") ||
+    imgElement.attr("data-orig-file") ||
+    imgElement.attr("data-medium-file") ||
+    getSrcsetUrl(srcset) ||
     imgElement.attr("src");
 
   return getAbsoluteUrl(src);

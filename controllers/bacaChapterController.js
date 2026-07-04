@@ -1,6 +1,7 @@
 const cheerio = require("cheerio");
 const {
   BASE_URL,
+  PLACEHOLDER_IMAGE_RE,
   fetchHtml,
   getAbsoluteUrl,
   normalizeText,
@@ -48,6 +49,54 @@ function getDescription($) {
   );
 }
 
+function isChapterImageUrl(src) {
+  if (!src || PLACEHOLDER_IMAGE_RE.test(src)) return false;
+
+  const pathname = (() => {
+    try {
+      return new URL(src).pathname;
+    } catch (error) {
+      return src;
+    }
+  })();
+
+  return (
+    /\.(?:avif|webp|jpe?g|png)(?:$|[?#])/i.test(src) ||
+    /\/(?:upload|uploads|wp-content\/uploads)\//i.test(pathname)
+  );
+}
+
+function getFallbackImageUrl(src) {
+  if (!src) return "";
+  const candidates = [
+    src.replace("cdn.komiku.org", "img.komiku.org"),
+    src.replace("img.komiku.org", "cdn.komiku.org"),
+  ].filter((item) => item && item !== src);
+
+  return candidates[0] || src;
+}
+
+function collectChapterImages($, selector) {
+  const images = [];
+
+  $(selector).each((_, el) => {
+    const img = $(el);
+    const src = getImageUrl($, img);
+    const id = normalizeText(img.attr("id"));
+
+    if (isChapterImageUrl(src) && (!id || /^\d+$/.test(id))) {
+      images.push({
+        src,
+        alt: normalizeText(img.attr("alt")),
+        id,
+        fallbackSrc: getFallbackImageUrl(src),
+      });
+    }
+  });
+
+  return images;
+}
+
 const getBacaChapter = async (req, res) => {
   try {
     const { slug, chapter } = req.params;
@@ -77,25 +126,12 @@ const getBacaChapter = async (req, res) => {
       if (key && value && key !== value) chapterInfo[key] = value;
     });
 
-    const images = [];
-    $("#Baca_Komik img, img.ww, img[id]").each((_, el) => {
-      const img = $(el);
-      const src = getImageUrl($, img);
-      const id = normalizeText(img.attr("id"));
-
-      if (
-        src &&
-        /(?:img|cdn|komiku)\.komiku\.org\/upload/i.test(src) &&
-        (!id || /^\d+$/.test(id))
-      ) {
-        images.push({
-          src,
-          alt: normalizeText(img.attr("alt")),
-          id,
-          fallbackSrc: src.replace("cdn.komiku.org", "img.komiku.org"),
-        });
-      }
-    });
+    const primaryImageSelector = "#Baca_Komik img, .baca-komik img, .reading-content img, article img.ww";
+    const fallbackImageSelector = "img.ww, img[id], article img, main img";
+    const images = collectChapterImages($, primaryImageSelector);
+    if (!images.length) {
+      images.push(...collectChapterImages($, fallbackImageSelector));
+    }
 
     const uniqueImages = images.filter(
       (image, index, allImages) =>
@@ -155,7 +191,7 @@ const getBacaChapter = async (req, res) => {
         target: chapterUrl,
         titleFound: !!title,
         imagesFound: uniqueImages.length,
-        selectors: "#Judul h1, #Baca_Komik img, img.ww",
+        selectors: "#Judul h1, #Baca_Komik img, .reading-content img, img.ww, img[id]",
       });
 
       return res.status(502).json({
